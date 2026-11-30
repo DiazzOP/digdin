@@ -100,7 +100,7 @@ public class DistributeReviewTests
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, PlanFixture.Copy(101, 1, "Valk", 3_000), PlanFixture.Copy(103, 2, "Fedora", 12_500, hold: true));
-        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", PlanFixture.Copy(201, 4, "Epic Egg", 300));
+        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", PlanFixture.Copy(201, 4, "Epic Egg", 300), PlanFixture.Copy(202, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         var step = plan.Steps.Single();
         Assert.Empty(Planner.ReadyCheck(step, new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), plan));

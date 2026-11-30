@@ -74,7 +74,10 @@ espaço na venda  = max(0, min(meta líquida, cota restante + o que a janela de 
    Small para mandar.
 3. Smalls: a destinatária manda 1 (de preferência um livre; se só houver em holding, a etapa fica "Aguardando Small");
    a origem manda 1 só se tiver além da **reserva** guardada para os saques da AstraFlip (a reserva conta só Smalls liberados: um em holding não serve para um saque). Cada lado fica com o Small que
-   recebe e pode usá-lo depois do holding.
+   recebe e pode usá-lo depois do holding. **A destinatária nunca fica sem Small** (um Small comprado na loja fica 7 dias em
+   holding): se ela só tem 1, a trade só é sugerida se a origem mandar outro; sem Small de sobra na origem, a cópia vai para
+   outra destinatária com 2 ou mais Smalls, ou fica em "Ficaram de fora" com o motivo. Os Smalls de sobra da origem vão
+   primeiro para as destinatárias que ficariam sem nenhum; o que ainda sobrar repõe as outras.
 4. Cada etapa mostra o porquê (destino, liquidez, líquido, Smalls, espaço antes → depois) e a conta do espaço da
    destinatária em três linhas: *Espaço* (teto − ocupado = espaço, com o espaço de agora ao lado do "na venda"),
    *Ocupado* (saldo + pendentes + Limiteds parados na conta + lotes a caminho) e *Teto* (cota de 30 dias que sobra +

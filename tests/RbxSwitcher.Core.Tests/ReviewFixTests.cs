@@ -29,7 +29,7 @@ public class ReviewFixTests
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000));
-        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300));
+        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         plan.Steps[0].State = StepState.Opened;
 
@@ -46,7 +46,7 @@ public class ReviewFixTests
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000));
-        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(202, 6, "Hat", 1_000));
+        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450), C(202, 6, "Hat", 1_000));
         kuba.Finance!.PendingRobux = 400;
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         var why = plan.Steps[0].Why;
@@ -63,7 +63,7 @@ public class ReviewFixTests
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         // One released Small and one on hold: the released one is the reserve and stays.
         var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(104, 4, "Epic Egg", 300), C(105, 5, "Wolf", 450, hold: true));
-        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300));
+        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         Assert.Null(Assert.Single(plan.Steps).SourceSmall);
     }
