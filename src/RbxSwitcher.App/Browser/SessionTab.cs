@@ -128,19 +128,29 @@ internal sealed class SessionTab : IDisposable
         try
         {
             int status = e.Response.StatusCode;
-            if (status is < 200 or >= 300) return;
+            string method = e.Request.Method, uri = e.Request.Uri;
             string page = View.CoreWebView2.Source;
+            // The body only carries the id of a sent trade (an accepted one has it in the address). A body that cannot be
+            // read must not drop the signal: without the id the app looks for the trade itself.
             string? body = null;
-            using (var stream = await e.Response.GetContentAsync())
-                if (stream is not null)
+            if (status is >= 200 and < 300)
+                try
                 {
-                    using var reader = new StreamReader(stream);
-                    var buffer = new char[65_536];
-                    int read = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
-                    body = new string(buffer, 0, read); // only the trade id is read from it
+                    using var stream = await e.Response.GetContentAsync();
+                    if (stream is not null)
+                    {
+                        using var reader = new StreamReader(stream);
+                        var buffer = new char[65_536];
+                        int read = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
+                        body = new string(buffer, 0, read); // only the trade id is read from it
+                    }
                 }
-            if (!_disposed && Core.Limiteds.TradeSignals.From(e.Request.Method, e.Request.Uri, status, body, page) is { } signal)
-                TradeSignalReceived?.Invoke(this, signal);
+                catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or IOException) { body = null; }
+            var signal = _disposed ? null : Core.Limiteds.TradeSignals.From(method, uri, status, body, page);
+            // Value-free trace (method, path with numbers masked, status): what the trade page did, to diagnose a missed signal.
+            Log.Info($"[trades] {method} {Core.Limiteds.TradeSignals.Shape(uri)} → {status}" +
+                     (signal is null ? "" : $" · sinal {signal.Kind}{(signal.TradeId is null ? " sem id" : " com id")}") + (body is null && status is >= 200 and < 300 ? " · corpo não lido" : ""));
+            if (signal is not null) TradeSignalReceived?.Invoke(this, signal);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ObjectDisposedException or IOException) { }
     }
@@ -150,6 +160,9 @@ internal sealed class SessionTab : IDisposable
         var sink = _apiSink;
         if (_disposed || !Ready) return;
         if (Core.Limiteds.TradeSignals.IsTradeCall(e.Request.Method, e.Request.Uri)) { await CheckTradeSignalAsync(e); return; }
+        // A trade call the app does not know (Roblox may move the trade page to new addresses): traced, value-free.
+        if (Core.Limiteds.TradeSignals.LooksLikeTradeCall(e.Request.Method, e.Request.Uri))
+            Log.Info($"[trades] não reconhecida: {e.Request.Method} {Core.Limiteds.TradeSignals.Shape(e.Request.Uri)} → {e.Response.StatusCode}");
         bool onPlusPage = IsPlusPage(View.CoreWebView2.Source);
         if (sink is null && !onPlusPage) return;
         try

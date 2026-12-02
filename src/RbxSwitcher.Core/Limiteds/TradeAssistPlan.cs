@@ -96,6 +96,18 @@ public static class TradeSignals
         method.Equals("POST", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out var u)
         && u.Scheme == Uri.UriSchemeHttps && u.Host.Equals("trades.roblox.com", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A POST to a Roblox host whose path speaks of trades, outside the calls recognised above (traced only).</summary>
+    public static bool LooksLikeTradeCall(string method, string url) =>
+        method.Equals("POST", StringComparison.OrdinalIgnoreCase) && !IsTradeCall(method, url) && Uri.TryCreate(url, UriKind.Absolute, out var u)
+        && u.Scheme == Uri.UriSchemeHttps && (u.Host.Equals("roblox.com", StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith(".roblox.com", StringComparison.OrdinalIgnoreCase))
+        && u.AbsolutePath.Contains("trade", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"host/path" with every number replaced by &lt;n&gt; and no query string: safe for the log.</summary>
+    public static string Shape(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u)
+            ? u.Host + System.Text.RegularExpressions.Regex.Replace(u.AbsolutePath, @"\d+", "<n>")
+            : "(endereço inválido)";
+
     public static TradeSignal? From(string method, string url, int status, string? body, string? pageUrl)
     {
         if (!IsTradeCall(method, url) || status is < 200 or >= 300) return null;

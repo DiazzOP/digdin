@@ -104,6 +104,9 @@ internal sealed partial class MainForm
         Planner.Revalidate(Plan, input);
         RequestSave();
         UpdateDistribute();
+        // A step opened in Roblox whose trade the app did not see (its copies may already have left): look for it now.
+        foreach (var step in Plan.Steps.Where(x => PlanUpdates.NeedsLocating(x, input.Now)).ToList())
+            _ = AutoLocateAsync(step, TimeSpan.Zero);
     }
 
     private void DiscardStep(string id)
@@ -381,7 +384,11 @@ internal sealed partial class MainForm
                 Log.Info($"[distribuir] {first.Id}: trade enviada no site{(signal.TradeId is null ? " (sem id na resposta)" : "")}");
                 if (signal.TradeId is not { } id)
                 {
-                    SetStatus($"{first.Id}: trade enviada. Use \"Localizar trade no Roblox\" na aba Distribuir para conferir.");
+                    // Roblox did not give the trade's number: find it in the source's trades and check it.
+                    first.Log(DateTimeOffset.UtcNow, "envio visto no site, sem o número da trade: procurando a trade no Roblox");
+                    RequestSave();
+                    SetStatus($"{first.Id}: trade enviada; procurando a trade no Roblox para conferir…");
+                    foreach (var w in waiting) _ = AutoLocateAsync(w, TimeSpan.FromSeconds(3), retries: 3);
                     return;
                 }
                 SetStatus($"{first.Id}: trade {id} enviada; conferindo com a etapa…");
@@ -390,7 +397,12 @@ internal sealed partial class MainForm
                 if (t is null || _vault != vault)
                 {
                     if (_vault == vault)
-                        SetStatus($"{first.Id}: trade {id} enviada, mas não deu para ler agora. Use \"Informar ID…\" ou \"Localizar trade no Roblox\" na aba Distribuir.");
+                    {
+                        first.Log(DateTimeOffset.UtcNow, $"trade {id} enviada no site, mas não deu para lê-la agora: o app tenta de novo");
+                        RequestSave();
+                        SetStatus($"{first.Id}: trade {id} enviada; o Roblox ainda não a mostrou. O app confere de novo sozinho.");
+                        foreach (var w in waiting) _ = AutoLocateAsync(w, TimeSpan.FromSeconds(10), retries: 3);
+                    }
                     return;
                 }
                 // The step this trade is: the one it matches; else the newest with these two accounts (to show what differs).
@@ -417,7 +429,12 @@ internal sealed partial class MainForm
                         .OrderBy(x => x.State != StepState.Opened).ThenByDescending(x => x.OpenedUtc ?? x.CreatedUtc).ToList();
                     if (waiting.Count == 0) return;
                     var (t, _) = await ReadTradeAsync([uid], accepted);
-                    if (t is null || _vault != vault) return;
+                    if (_vault != vault) return;
+                    if (t is null)
+                    {
+                        foreach (var w in waiting) _ = AutoLocateAsync(w, TimeSpan.FromSeconds(5), retries: 3);
+                        return;
+                    }
                     step = waiting.FirstOrDefault(x => TradeVerifier.Verify(x, t, Distribution, _market).Outcome == VerifyOutcome.Matches)
                            ?? waiting.FirstOrDefault(x => TradeVerifier.Verify(x, t, Distribution, _market).Outcome != VerifyOutcome.WrongAccounts);
                     if (step is null) return;
@@ -576,9 +593,40 @@ internal sealed partial class MainForm
 
     private readonly HashSet<string> _locating = [];
 
-    private async Task LocateTradeCoreAsync(RbxSwitcher.Core.Storage.VaultFile vault, PlanStep step, Account src)
+    /// <summary>
+    /// The app's own search for a step's trade (the live send/accept signal can be missed): after <paramref name="delay"/>,
+    /// and again up to <paramref name="retries"/> times while Roblox may not list it yet. Quiet; ties only a trade that
+    /// matches the step. At most once every 10 minutes per step, unless retrying a fresh send.
+    /// </summary>
+    private async Task AutoLocateAsync(PlanStep step, TimeSpan delay, int retries = 0)
     {
-        SetStatus($"Procurando a trade de {step.Id} nas trades de @{src.Username}…");
+        if (_vault is not { } vault) return;
+        var now = DateTimeOffset.UtcNow;
+        if (retries == 0 && _autoLocated.TryGetValue(step.Id, out var last) && now - last < AutoLocateEvery) return;
+        _autoLocated[step.Id] = now;
+        for (int attempt = 0; attempt <= retries; attempt++)
+        {
+            await Task.Delay(attempt == 0 ? delay : TimeSpan.FromSeconds(20 * attempt));
+            if (_closing || _vault != vault || !PlanUpdates.NeedsLocating(step, DateTimeOffset.UtcNow)) return;
+            if (vault.Accounts.Find(step.SourceId) is not { HasSession: true } src) return;
+            if (!_locating.Add(step.Id)) continue; // a search for this step is running
+            try
+            {
+                if (await LocateTradeCoreAsync(vault, step, src, auto: true)) return;
+            }
+            catch (Exception ex) { Log.Error("Automatic trade search failed", ex); return; }
+            finally { _locating.Remove(step.Id); }
+        }
+    }
+
+    private readonly Dictionary<string, DateTimeOffset> _autoLocated = [];
+    private static readonly TimeSpan AutoLocateEvery = TimeSpan.FromMinutes(10);
+
+    /// <param name="auto">The app's own search: no messages, and only a trade that matches is tied.</param>
+    /// <returns>Whether a trade was tied to the step.</returns>
+    private async Task<bool> LocateTradeCoreAsync(RbxSwitcher.Core.Storage.VaultFile vault, PlanStep step, Account src, bool auto = false)
+    {
+        if (!auto) SetStatus($"Procurando a trade de {step.Id} nas trades de @{src.Username}…");
         var ctx = new SessionContext(src.RevealSession());
         string sent = ctx.Session;
         void SaveRotated()
@@ -594,7 +642,7 @@ internal sealed partial class MainForm
         {
             await WaitRobloxPauseAsync("a busca de trades");
             var r = await _api.GetTradesAsync(ctx, kind);
-            if (_vault != vault) return;
+            if (_vault != vault) return false;
             if (r.Outcome == ReadOutcome.RateLimited) { NoteRateLimit(src.UserId, r.RetryAfter); break; }
             if (r.Ok) all.AddRange(r.Value!);
             await Task.Delay(300);
@@ -603,17 +651,18 @@ internal sealed partial class MainForm
         var candidates = PlanUpdates.Candidates(step, all, vault.Plan).Take(6).ToList();
         if (candidates.Count == 0)
         {
+            if (auto) return false;
             MessageBox.Show(this, $"Não achei trade de @{src.Username} com @{step.DestinationName} feita depois desta etapa.\n\nSe a trade já existe, use \"Informar ID…\".",
                 "Localizar trade", MessageBoxButtons.OK, MessageBoxIcon.Information);
             SetStatus("");
-            return;
+            return false;
         }
         // Prefer a trade that matches the step; otherwise apply the newest one so the mismatch is shown.
         (TradeDetail T, VerifyResult V)? best = null;
         foreach (var c in candidates)
         {
             var r = await _api.GetTradeAsync(ctx, c.Id);
-            if (_vault != vault) return;
+            if (_vault != vault) return false;
             if (r.Outcome == ReadOutcome.RateLimited) { NoteRateLimit(src.UserId, r.RetryAfter); break; }
             if (!r.Ok) continue;
             var v = TradeVerifier.Verify(step, r.Value!, Distribution, _market);
@@ -622,12 +671,22 @@ internal sealed partial class MainForm
             await Task.Delay(300);
         }
         SaveRotated();
+        if (auto)
+        {
+            // By itself the app ties only a trade that matches the step; a different one waits for "Localizar trade".
+            if (best is not { } match || match.V.Outcome != VerifyOutcome.Matches) return false;
+            step.Log(DateTimeOffset.UtcNow, $"trade {match.T.Id} encontrada pelo app nas trades de @{src.Username}");
+            ApplyVerifiedTrade(step, match.T, quiet: true);
+            SetStatus($"{step.Id}: trade {match.T.Id} encontrada e conferida ({PlanUpdates.StatusWord(match.T.Status)}).");
+            return true;
+        }
         if (best is not { } found)
         {
             MessageBox.Show(this, "Achei trades com essa conta, mas nenhuma pôde ser lida ou conferida. Tente \"Informar ID…\".", "Localizar trade");
-            return;
+            return false;
         }
         await VerifyTradeAsync(step, found.T.Id, quiet: false);
+        return true;
     }
 
     /// <summary>Background: trades already sent are checked again until Roblox shows them completed or closed.</summary>
@@ -639,6 +698,12 @@ internal sealed partial class MainForm
             if (_closing || DateTimeOffset.UtcNow < _robloxPauseUntil) return;
             await VerifyTradeAsync(step, step.TradeId!.Value, quiet: true);
             await Task.Delay(400);
+        }
+        // Steps opened in Roblox whose trade was never tied (the live signal was missed): look for it.
+        foreach (var step in Plan.Steps.Where(s => PlanUpdates.NeedsLocating(s, DateTimeOffset.UtcNow)).ToList())
+        {
+            if (_closing || DateTimeOffset.UtcNow < _robloxPauseUntil) return;
+            await AutoLocateAsync(step, TimeSpan.Zero);
         }
     }
 

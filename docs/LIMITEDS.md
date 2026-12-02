@@ -127,6 +127,11 @@ só o ID da trade é lido. Então:
 Se a página de Trocas tiver outra estrutura e a trade não abrir, o app salva `trocas-pagina.txt` na pasta de dados.
 
 **Conferir (etapa 3).**
+- *Sozinho:* se o app não viu o envio ou o aceite (o site não deu o número da trade, a leitura falhou, ou a trade foi feita
+  fora do app), ele procura a trade nas trades da origem: logo depois do envio, quando as cópias somem da origem e, em
+  segundo plano, a cada 10 min, por 7 dias depois de "Abrir trade". Sozinho, só liga uma trade que **confere** com a
+  etapa; uma diferente fica para *Localizar trade no Roblox*, que mostra o que difere. Trade confirmada dias depois
+  guarda a data dela (não a de hoje) e não traz de volta cópias que a destinatária já vendeu.
 - *Localizar trade no Roblox:* procura nas trades da origem (enviadas, concluídas, inativas, recebidas) uma com a
   destinatária feita depois da etapa e confere — nunca uma trade já ligada a outra etapa (a trade concluída de uma
   etapa anterior entre as mesmas contas não é confundida). *Informar ID…* aceita o número ou o endereço da trade e

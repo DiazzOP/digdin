@@ -71,8 +71,11 @@ public static class PlanInventory
                 }
             }
 
-        // Copies a completed step brought in that the reads do not show yet.
-        foreach (var (uaid, m) in moves.Where(kv => kv.Value.Into && now - kv.Value.AtUtc <= ArrivalGrace))
+        // Copies a completed step brought in that the reads do not show yet — only while the last read may have missed
+        // them because they were on hold. A read taken after the hold ended that does not list a copy means it is gone
+        // (sold or traded on): it is not brought back.
+        foreach (var (uaid, m) in moves.Where(kv => kv.Value.Into && now - kv.Value.AtUtc <= ArrivalGrace
+                                                   && !(inv.ReadUtc is { } read && read >= kv.Value.AtUtc + HoldClock.AfterTrade)))
             if (copies.All(c => c.UserAssetId != uaid))
             {
                 copies.Add(new LimitedCopy(uaid, m.Copy.AssetId, m.Copy.Name, m.Copy.Serial, null, OnHold: true, FromRolimons: true));

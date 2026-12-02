@@ -1,3 +1,4 @@
+using RbxSwitcher.Core.Finance;
 using System.Text.Json;
 
 namespace RbxSwitcher.Core.Limiteds;
@@ -260,16 +261,33 @@ public static class PlanUpdates
             return;
         }
         step.State = StepState.Completed;
-        step.CompletedUtc = now;
+        // Confirmed long after it was made (the live signal was missed): it completed around when it was created, not now.
+        var completed = CompletedAt(step, t, now);
+        step.CompletedUtc = completed;
         // The copies that really went (sales and the destination's stock follow these).
         if (v.Limiteds is { Count: > 0 } real && real.Count == step.Limiteds.Count) step.Limiteds = [.. real];
         step.Attention = null;
-        step.Log(now, $"trade {t.Id} concluída e conferida{notes}");
-        // Move the copies now (marked on hold, as Roblox holds traded items); the next real read replaces this.
+        step.Log(now, $"trade {t.Id} concluída e conferida{(completed < now ? $" (feita por volta de {BrasiliaTime.ToBrasilia(completed):dd/MM HH:mm})" : "")}{notes}");
+        // Move the copies now (marked on hold, as Roblox holds traded items); the next real read replaces this. A trade
+        // older than the hold is already in Roblox's lists (released copies are listed again, sold ones are gone):
+        // moving them again would bring back copies the destination no longer has.
+        if (now - completed > HoldClock.AfterTrade) return;
         var src = accounts.FirstOrDefault(a => a.UserId == step.SourceId)?.Inventory;
         var dst = accounts.FirstOrDefault(a => a.UserId == step.DestinationId)?.Inventory;
-        Move(src, dst, v.FromSource, now);
-        Move(dst, src, v.FromDestination, now);
+        Move(src, dst, v.FromSource, completed);
+        Move(dst, src, v.FromDestination, completed);
+    }
+
+    /// <summary>
+    /// When the trade completed: now, when the app sees it complete; for a trade found more than an hour after it was
+    /// created, its creation (not before the step was opened) — the earliest it can have completed, and the app's best date.
+    /// </summary>
+    public static DateTimeOffset CompletedAt(PlanStep step, TradeDetail t, DateTimeOffset now)
+    {
+        if (t.CreatedUtc is not { } created || now - created <= TimeSpan.FromHours(1)) return now;
+        var opened = step.OpenedUtc ?? created;
+        var at = created > opened ? created : opened;
+        return at < now ? at : now;
     }
 
     private static void Move(AccountInventory? from, AccountInventory? to, IEnumerable<CopyRef> copies, DateTimeOffset now)
@@ -306,6 +324,24 @@ public static class PlanUpdates
         return trades.Where(t => t.PartnerId == step.DestinationId && !linked.Contains(t.Id) && (t.CreatedUtc is not { } c || c >= step.CreatedUtc.AddHours(-1)))
                      .DistinctBy(t => t.Id).OrderByDescending(t => t.CreatedUtc ?? DateTimeOffset.MinValue);
     }
+
+    /// <summary>
+    /// A step whose trade the app should look for by itself: opened in Roblox (or in check) with no trade tied, within the
+    /// last <see cref="LocateWindow"/>. The live send/accept signal can be missed; this is the fallback.
+    /// </summary>
+    public static bool NeedsLocating(PlanStep step, DateTimeOffset now) =>
+        step.TradeId is null && step.State is StepState.Opened or StepState.NeedsCheck
+        && step.OpenedUtc is { } opened && now - opened <= LocateWindow;
+
+    /// <summary>How long after "Abrir trade" the app keeps looking for the step's trade by itself.</summary>
+    public static readonly TimeSpan LocateWindow = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// The first trade that matches the step (looking by itself, the app ties only a match; a trade that differs is left
+    /// for "Localizar trade no Roblox", where the person sees what differs).
+    /// </summary>
+    public static TradeDetail? FirstMatching(PlanStep step, IEnumerable<TradeDetail> trades, DistributionSettings s, IReadOnlyDictionary<long, ItemMarket>? market) =>
+        trades.FirstOrDefault(t => TradeVerifier.Verify(step, t, s, market).Outcome == VerifyOutcome.Matches);
 
     /// <summary>The other step a trade is already tied to, if any.</summary>
     public static PlanStep? LinkedElsewhere(DistributionPlan plan, PlanStep step, long tradeId) =>

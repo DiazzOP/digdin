@@ -370,7 +370,15 @@ Cookie renovado pelo Roblox numa resposta é trocado no cofre e na aba (`Replace
 - Concluída → `Completed` + `CompletedUtc`; Limiteds = os reais; **move as cópias** entre os inventários em memória
   (marcadas em holding, `SeenUtc = agora`) até a próxima leitura real. Em seguida `ReplanAfterChange`.
 
-### 9.7 Recuperação manual
+### 9.7 Recuperação automática e manual
+- **Automática** (0.8.18, `AutoLocateAsync`): etapas `Opened`/`NeedsCheck` sem trade ligada, até 7 dias depois de abertas
+  (`PlanUpdates.NeedsLocating`), são procuradas sozinhas — depois de um envio sem número (3 tentativas), de uma leitura
+  da trade que falhou, de um aceite não ligado, depois de cada replanejamento e em segundo plano (no máximo a cada 10 min
+  por etapa). Liga só uma trade que confere (`FirstMatching`). Trade confirmada depois: `CompletedUtc` = criação da trade
+  (`PlanUpdates.CompletedAt`), e as cópias não são movidas se a trade é mais antiga que o holding.
+- O sinal de envio/aceite não se perde quando o corpo da resposta não pode ser lido; cada chamada de trade vai para o
+  `app.log` sem valores (`[trades] POST trades.roblox.com/v<n>/trades/<n>/accept → 200 · sinal Accepted com id`), e
+  chamadas de trade não reconhecidas também (`[trades] não reconhecida: …`).
 - **Localizar trade no Roblox** (`LocateTradeCoreAsync`): lista Outbound/Completed/Inactive/Inbound da origem;
   `Candidates` = trades com a destinatária, criadas a partir de 1 h antes da etapa, **não ligadas a outra etapa**, mais
   novas primeiro (até 6); lê cada uma e aplica a primeira que confere (ou a mais nova que dá `NeedsCheck`, para mostrar

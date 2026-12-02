@@ -296,12 +296,18 @@ public static class Planner
             bool atDestination = dst?.Inventory is { } di && missing.All(c => di.Copies.Any(x => x.UserAssetId == c.UserAssetId));
             if (!atDestination && step.State == StepState.Suggested) continue; // a mere suggestion: the next build drops it
             bool wasOpened = step.State == StepState.Opened;
+            // Copies gone from the source after the step was opened: its trade was most likely made. The destination
+            // cannot confirm it yet — Roblox's collectibles list leaves out copies on hold, and every copy just received is.
+            bool afterOpening = wasOpened && step.OpenedUtc is { } opened && sr >= opened;
             step.State = StepState.NeedsCheck;
             step.Attention = atDestination
                 ? wasOpened
-                    ? $"As cópias já estão em @{step.DestinationName}: a trade parece concluída. Use \"Localizar trade no Roblox\" para conferir."
+                    ? $"As cópias já estão em @{step.DestinationName}: a trade parece concluída. O app procura a trade no Roblox para conferir."
                     : $"As cópias já estão em @{step.DestinationName}: a trade pode ter sido feita fora do RbxSwitcher. Localize a trade para conferir."
-                : $"{string.Join(", ", missing.Select(c => c.Label))} saiu de @{step.SourceName} sem esta etapa. Confira antes de seguir.";
+                : afterOpening
+                    ? $"{string.Join(", ", missing.Select(c => c.Label))} saiu de @{step.SourceName} depois que a trade foi aberta: ela deve ter sido feita. " +
+                      "O app procura a trade no Roblox para conferir (ou use \"Localizar trade no Roblox\")."
+                    : $"{string.Join(", ", missing.Select(c => c.Label))} saiu de @{step.SourceName} sem esta etapa. Confira antes de seguir.";
             step.Log(input.Now, "em conferência: " + step.Attention);
         }
         foreach (var step in plan.Steps.Where(x => x.State == StepState.Opened))
