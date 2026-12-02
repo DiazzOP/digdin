@@ -535,6 +535,15 @@ internal sealed partial class MainForm
             string sent = ctx.Session;
             read = await _api.GetTradeAsync(ctx, tradeId);
             if (_vault != vault) return (null, null); // locked meanwhile
+            if (read is { Ok: true, Value: { CreatedUtc: null, IsCompleted: true } done })
+            {
+                // The detail Roblox gives now has no date: the Completed list has it, so a trade confirmed days later
+                // keeps the day it was made (and its copies are not moved again).
+                var list = await _api.GetTradesAsync(ctx, "Completed");
+                if (_vault != vault) return (null, null);
+                if (list.Ok && list.Value!.FirstOrDefault(x => x.Id == tradeId)?.CreatedUtc is { } created)
+                    read = read with { Value = TradeParsers.WithListDate(done, created) };
+            }
             if (ctx.Rotated is { } fresh && vault.Accounts.ReplaceSessionIf(uid, sent, fresh)) _browser.Find(uid)?.ReplaceCookie(fresh);
             if (read.Outcome == ReadOutcome.RateLimited) { NoteRateLimit(uid, read.RetryAfter); break; }
             if (read.Ok) break;
@@ -665,9 +674,11 @@ internal sealed partial class MainForm
             if (_vault != vault) return false;
             if (r.Outcome == ReadOutcome.RateLimited) { NoteRateLimit(src.UserId, r.RetryAfter); break; }
             if (!r.Ok) continue;
-            var v = TradeVerifier.Verify(step, r.Value!, Distribution, _market);
-            if (v.Outcome == VerifyOutcome.Matches) { best = (r.Value!, v); break; }
-            best ??= v.Outcome == VerifyOutcome.NeedsCheck ? (r.Value!, v) : null;
+            // The detail Roblox gives now has no date: the list's keeps the day the trade was made.
+            var detail = TradeParsers.WithListDate(r.Value!, c.CreatedUtc);
+            var v = TradeVerifier.Verify(step, detail, Distribution, _market);
+            if (v.Outcome == VerifyOutcome.Matches) { best = (detail, v); break; }
+            best ??= v.Outcome == VerifyOutcome.NeedsCheck ? (detail, v) : null;
             await Task.Delay(300);
         }
         SaveRotated();
@@ -685,7 +696,7 @@ internal sealed partial class MainForm
             MessageBox.Show(this, "Achei trades com essa conta, mas nenhuma pôde ser lida ou conferida. Tente \"Informar ID…\".", "Localizar trade");
             return false;
         }
-        await VerifyTradeAsync(step, found.T.Id, quiet: false);
+        ApplyVerifiedTrade(step, found.T, quiet: false); // already read, with the list's date
         return true;
     }
 

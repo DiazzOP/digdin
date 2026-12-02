@@ -189,5 +189,6 @@ ligada (a conferir). Vendas de itens fora do plano são contadas à parte.
 - Formato real das respostas (os testes usam respostas fictícias). Se a leitura falhar, o motivo aparece no cartão e o
   log registra os nomes dos campos.
 - Se `isOnHold` vem preenchido no inventário; se não, a lista de holds da Rolimons é usada.
-- Formato real das trades (v1 com `userAssets`, ou v2 com `participantAOffer/participantBOffer`) e das vendas.
+- Formato real das vendas. Trades: confirmado no log (30/11) que o detalhe vem em v2, com `tradeId`, sem data e sem id
+  de cópia; o app lê esse formato desde a 0.8.19 (antes falhava com "trade: id ausente").
 - Fim exato do holding (a lista de negociáveis da API nova de trades): hoje o app só sabe "em holding" ou não.

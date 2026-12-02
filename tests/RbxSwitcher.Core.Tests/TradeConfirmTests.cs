@@ -36,14 +36,18 @@ public class TradeConfirmTests
     private static string U(long uaid, long asset, string name, long rap, int? serial = null) =>
         $$"""{"id":{{uaid}},"assetId":{{asset}},"name":"{{name}}","serialNumber":{{Num(serial)}},"recentAveragePrice":{{rap}}}""";
 
-    // The new trade API: items by collectible instance, no copy id.
-    private static string V2(string src, string dst) => $$"""
-        {"id":4242,"status":"Completed","created":"{{Now.AddMinutes(-1):O}}",
-         "participantAOffer":{"user":{"id":{{PlanFixture.Alfa}} },"items":[{{src}}],"robux":0},
-         "participantBOffer":{"user":{"id":{{PlanFixture.Kuba}} },"items":[{{dst}}],"robux":0} }
+    // The trade detail as Roblox gives it now (the shape the app's log recorded, 30/11): "tradeId", no date, items by
+    // collectible instance with no copy id, the asset id as a string.
+    private static string V2(string src, string dst, string status = "Completed") => $$"""
+        {"tradeId":4242,"status":"{{status}}",
+         "participantAOffer":{"user":{"id":{{PlanFixture.Alfa}},"name":"a","displayName":"a"},"items":[{{src}}],"robux":0},
+         "participantBOffer":{"user":{"id":{{PlanFixture.Kuba}},"name":"b","displayName":"b"},"items":[{{dst}}],"robux":0} }
         """;
-    private static string I(long asset, string name, int? serial = null) =>
-        $$"""{"itemTarget":{"targetId":{{asset}}},"itemName":"{{name}}","serialNumber":{{Num(serial)}},"collectibleItemInstanceId":"x-{{asset}}-{{Num(serial)}}"}""";
+    private static string I(long asset, string name, int? serial = null, long rap = 1_000) =>
+        $$"""{"collectibleItemInstanceId":"x-{{asset}}-{{Num(serial)}}","itemTarget":{"itemType":"Asset","targetId":"{{asset}}"},"itemName":"{{name}}","serialNumber":{{Num(serial)}},"originalPrice":null,"recentAveragePrice":{{rap}},"assetStock":0,"isOnHold":true}""";
+    private static string CaseV2(string status = "Completed") => V2(
+        string.Join(",", I(21, "Snow Leopard Fedora", rap: 1_613), I(23, "Green Ultimate Dragon Face", 27865, 1_481), I(22, "Shaggy", rap: 1_553), I(24, "Souvenir Egg", rap: 249)),
+        I(24, "Souvenir Egg", rap: 249), status);
 
     [Fact]
     public void Regressao_an_opened_step_whose_trade_completed_is_not_reported_as_copies_leaving_without_it()
@@ -74,9 +78,7 @@ public class TradeConfirmTests
         Assert.Equal(VerifyOutcome.Matches, TradeVerifier.Verify(Opened(), v1, s, Market).Outcome);
 
         // v2, no copy ids: the same lot.
-        var v2 = TradeParsers.Detail(J(V2(
-            string.Join(",", I(21, "Snow Leopard Fedora"), I(23, "Green Ultimate Dragon Face", 27865), I(22, "Shaggy"), I(24, "Souvenir Egg")),
-            I(24, "Souvenir Egg"))));
+        var v2 = TradeParsers.Detail(J(CaseV2()));
         Assert.Equal(VerifyOutcome.Matches, TradeVerifier.Verify(Opened(), v2, s, Market).Outcome);
 
         var step = Opened();
@@ -161,5 +163,71 @@ public class TradeConfirmTests
         PlanUpdates.ApplyTrade(step, trade, TradeVerifier.Verify(step, trade, s, Market), [PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null), kuba], Now);
         Assert.Equal(Now, step.CompletedUtc);
         Assert.Contains(kuba.Inventory!.Copies, c => c.UserAssetId == 502 && c.OnHold == true);
+    }
+
+    [Fact]
+    public void Regressao_the_trade_detail_Roblox_gives_now_is_read()
+    {
+        // Before: "trade: id ausente" for every trade (the detail names it "tradeId"), so no trade could be confirmed —
+        // "Achei trades com essa conta, mas nenhuma pôde ser lida ou conferida".
+        var t = TradeParsers.Detail(J(CaseV2()));
+        Assert.Equal(4242, t.Id);
+        Assert.True(t.IsCompleted);
+        Assert.Null(t.CreatedUtc);
+        var src = t.Offers.Single(o => o.UserId == PlanFixture.Alfa);
+        Assert.Equal([21L, 23L, 22L, 24L], src.Items.Select(i => i.AssetId));       // the asset id comes as a string
+        Assert.All(src.Items, i => Assert.Null(i.UserAssetId));
+        Assert.Equal(27865, src.Items[1].Serial);
+        Assert.Equal("x-21-null", src.Items[0].InstanceId);
+        Assert.Single(t.Offers.Single(o => o.UserId == PlanFixture.Kuba).Items);
+    }
+
+    [Fact]
+    public void Trade_statuses_are_read_whatever_their_casing()
+    {
+        Assert.Equal("Completed", TradeParsers.Status("COMPLETED"));
+        Assert.Equal("Declined", TradeParsers.Status("TRADE_STATUS_DECLINED"));
+        Assert.Equal("RejectedDueToError", TradeParsers.Status("rejected_due_to_error"));
+        Assert.Equal("Open", TradeParsers.Status("Open"));
+        Assert.Equal("Algo", TradeParsers.Status("Algo"));
+        Assert.True(TradeParsers.Detail(J(CaseV2("COMPLETED"))).IsCompleted);
+        Assert.True(TradeParsers.Detail(J(CaseV2("TRADE_STATUS_EXPIRED"))).IsClosedWithoutTrade);
+        Assert.Equal(StepState.Sent, Applied(TradeParsers.Detail(J(CaseV2("Open")))).State);
+    }
+
+    [Fact]
+    public void A_trade_without_a_date_found_days_later_takes_the_date_of_its_row_in_the_list()
+    {
+        var s = PlanFixture.Settings();
+        var created = Now.AddDays(-2).AddHours(-4);
+        var detail = TradeParsers.Detail(J(CaseV2()));
+        var listed = TradeParsers.WithListDate(detail, created);
+        Assert.Equal(created, listed.CreatedUtc);
+        Assert.Equal(listed, TradeParsers.WithListDate(listed, Now));                // a date already known stays
+
+        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null);
+        var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", PlanFixture.Copy(501, 21, "Snow Leopard Fedora", 1_613), PlanFixture.Copy(503, 23, "Green Ultimate Dragon Face", 1_481));
+        var step = Opened(); step.OpenedUtc = created.AddMinutes(-2); step.State = StepState.NeedsCheck;
+        var v = TradeVerifier.Verify(step, listed, s, Market);
+        Assert.Equal(VerifyOutcome.Matches, v.Outcome);
+        PlanUpdates.ApplyTrade(step, listed, v, [alfa, kuba], Now);
+        Assert.Equal((StepState.Completed, created), (step.State, step.CompletedUtc));
+        Assert.DoesNotContain(kuba.Inventory!.Copies, c => c.UserAssetId == 502);   // the sold Shaggy does not come back
+    }
+
+    [Fact]
+    public void A_trade_received_shows_its_copies_on_hold_from_the_date_of_the_list()
+    {
+        var created = Now.AddHours(-5);
+        var arrivals = HoldClock.FromTrade(TradeParsers.Detail(J(CaseV2())), PlanFixture.Kuba, null, created).ToList();
+        Assert.Equal(4, arrivals.Count);
+        Assert.All(arrivals, a => Assert.Equal(created, a.AtUtc));
+    }
+
+    private static PlanStep Applied(TradeDetail t)
+    {
+        var step = Opened();
+        PlanUpdates.ApplyTrade(step, t, TradeVerifier.Verify(step, t, PlanFixture.Settings(), Market), [], Now);
+        return step;
     }
 }

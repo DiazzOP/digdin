@@ -302,7 +302,11 @@ Depois: `EnsureMarketAsync` (mercado: RAP, vendas/dia, Rolimons), `CheckSentTrad
 `ReplanAfterChange` (`Build` se já havia plano + `Revalidate`).
 
 Endpoints usados (todos `GET`, sessão da própria conta, exceto Rolimons sem cookie):
-- `trades.roblox.com/v1/trades/{id}` (v2 como reserva), `trades.roblox.com/v1/trades/{Outbound|Completed|Inactive|Inbound}`;
+- `trades.roblox.com/v1/trades/{id}` (v2 como reserva), `trades.roblox.com/v1/trades/{Outbound|Completed|Inactive|Inbound}`.
+  Desde o fim de novembro o detalhe vem no formato v2: `{ tradeId, status, participantAOffer, participantBOffer }`, sem
+  data e sem id de cópia (itens por `collectibleItemInstanceId`, `itemTarget.targetId` como texto). `TradeParsers.Detail`
+  aceita `id` ou `tradeId` e normaliza o status (`TradeParsers.Status`); a data vem da linha da trade nas listas
+  (`TradeParsers.WithListDate`: em "Localizar" pela candidata, e numa trade concluída lida pelo ID, pela lista Completed);
 - `inventory.roblox.com/v1/users/{id}/assets/collectibles`;
 - `economy.roblox.com/v1/assets/{id}/resale-data`;
 - `apis.roblox.com/transaction-records/v1/users/{id}/transactions?transactionType=Sale|Purchase|CurrencyTransfer`;
@@ -385,6 +389,9 @@ Cookie renovado pelo Roblox numa resposta é trocado no cofre e na aba (`Replace
   a diferença).
 - **Informar ID…**: aceita o endereço inteiro; avisa se a trade já está ligada a outra etapa.
 - **Conferir agora**: relê a trade ligada.
+- **0.8.19:** até então toda leitura de detalhe falhava com "trade: id ausente" (o Roblox passou a mandar `tradeId`), e
+  nenhuma trade era confirmada: "Achei trades com essa conta, mas nenhuma pôde ser lida ou conferida". Em "Localizar",
+  a trade já lida é aplicada direto (com a data da lista), sem ler de novo.
 
 ### 9.8 Holding e liberação (`Holds.cs`, `ReleaseNote`)
 - Trade: exatamente 2 dias; compra na loja: exatamente 7 dias.

@@ -24,12 +24,19 @@ public sealed record TradeSummary(long Id, long PartnerId, DateTimeOffset? Creat
 /// Trade responses, v1 ("offers": [{user, userAssets, robux}]) and v2 ("participantAOffer"/"participantBOffer" with
 /// "items"). Value-free FormatException reasons.
 /// </summary>
+/// <remarks>
+/// The v2 detail (what Roblox's trade page reads, and what answers since late November) names the trade "tradeId", not
+/// "id", and brings no date: { tradeId, status, participantAOffer, participantBOffer }, each offer { user {id, name,
+/// displayName}, items [{ itemTarget {itemType, targetId (string)}, itemName, collectibleItemInstanceId, serialNumber,
+/// recentAveragePrice, originalPrice, assetStock, isOnHold }], robux }. The date comes from the trade lists
+/// (<see cref="WithListDate"/>).
+/// </remarks>
 public static class TradeParsers
 {
     public static TradeDetail Detail(JsonElement r)
     {
-        if (r.ValueKind != JsonValueKind.Object || Long(r, "id") is not { } id) throw new FormatException("trade: id ausente");
-        string status = Str(r, "status") ?? Str(r, "tradeStatus") ?? "";
+        if (r.ValueKind != JsonValueKind.Object || (Long(r, "id") ?? Long(r, "tradeId")) is not { } id) throw new FormatException("trade: id ausente");
+        string status = Status(Str(r, "status") ?? Str(r, "tradeStatus") ?? "");
         DateTimeOffset? created = Str(r, "created") is { } c && DateTimeOffset.TryParse(c, out var ct) ? ct : null;
         var offers = new List<TradeOffer>();
         if (r.TryGetProperty("offers", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -62,16 +69,35 @@ public static class TradeParsers
         return new TradeOffer(uid, items, robux);
     }
 
+    /// <summary>
+    /// The trade's date from its row in a trade list, when the detail brought none (the v2 detail has no date): a trade
+    /// confirmed days later keeps the day it was made.
+    /// </summary>
+    public static TradeDetail WithListDate(TradeDetail t, DateTimeOffset? listed) =>
+        t.CreatedUtc is null && listed is not null ? t with { CreatedUtc = listed } : t;
+
+    private static readonly string[] KnownStatuses =
+        ["Open", "Pending", "Completed", "Expired", "Declined", "RejectedDueToError", "Countered", "Processing",
+         "InterventionRequired", "TwoStepVerificationRequired", "Inactive", "Unknown"];
+
+    /// <summary>The status as the v1 enum names it ("Completed"), whatever the casing or prefix ("COMPLETED", "TRADE_STATUS_COMPLETED").</summary>
+    public static string Status(string raw)
+    {
+        string key = raw.Replace("_", "").Replace("-", "").Replace(" ", "");
+        if (key.StartsWith("TradeStatus", StringComparison.OrdinalIgnoreCase)) key = key["TradeStatus".Length..];
+        return KnownStatuses.FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? raw;
+    }
+
     public static (List<TradeSummary> Items, string? Next) List(JsonElement r)
     {
         if (!r.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new FormatException("trades: campo data ausente");
         var list = new List<TradeSummary>();
         foreach (var e in data.EnumerateArray())
         {
-            if (Long(e, "id") is not { } id) continue;
+            if ((Long(e, "id") ?? Long(e, "tradeId")) is not { } id) continue;
             long partner = e.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object ? Long(u, "id") ?? 0 : 0;
             DateTimeOffset? created = Str(e, "created") is { } c && DateTimeOffset.TryParse(c, out var ct) ? ct : null;
-            list.Add(new TradeSummary(id, partner, created, Str(e, "status") ?? ""));
+            list.Add(new TradeSummary(id, partner, created, Status(Str(e, "status") ?? "")));
         }
         return (list, Str(r, "nextPageCursor"));
     }
