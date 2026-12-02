@@ -389,6 +389,9 @@ Cookie renovado pelo Roblox numa resposta é trocado no cofre e na aba (`Replace
   a diferença).
 - **Informar ID…**: aceita o endereço inteiro; avisa se a trade já está ligada a outra etapa.
 - **Conferir agora**: relê a trade ligada.
+- **0.8.20:** em v2, item listado como `itemType: "Bundle"` (cabeça dinâmica) vem com o id do pacote em `targetId`, não
+  com o asset do inventário. `TradeVerifier.Find` casa então pelo nome + série (ou, sem série, pelo único item não-asset
+  com esse nome); `TradeItem.ItemType` guarda o tipo.
 - **0.8.19:** até então toda leitura de detalhe falhava com "trade: id ausente" (o Roblox passou a mandar `tradeId`), e
   nenhuma trade era confirmada: "Achei trades com essa conta, mas nenhuma pôde ser lida ou conferida". Em "Localizar",
   a trade já lida é aplicada direto (com a data da lista), sem ler de novo.

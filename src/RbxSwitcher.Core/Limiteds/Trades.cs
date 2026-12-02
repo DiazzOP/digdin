@@ -5,7 +5,12 @@ namespace RbxSwitcher.Core.Limiteds;
 
 /// <summary>One item of one side of a trade, as Roblox lists it.</summary>
 /// <param name="InstanceId">The new collectible instance id (v2 trades), when Roblox gives it.</param>
-public sealed record TradeItem(long? UserAssetId, long AssetId, string Name, int? Serial, long? Rap, string? InstanceId = null);
+/// <param name="ItemType">v2 "itemTarget.itemType" ("Asset", "Bundle"); for a bundle, AssetId is the bundle's id, not the
+/// asset the inventory lists.</param>
+public sealed record TradeItem(long? UserAssetId, long AssetId, string Name, int? Serial, long? Rap, string? InstanceId = null, string? ItemType = null)
+{
+    public bool IsAsset => ItemType is null || ItemType.Equals("Asset", StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record TradeOffer(long UserId, IReadOnlyList<TradeItem> Items, long Robux);
 
@@ -57,13 +62,13 @@ public static class TradeParsers
         if (o.TryGetProperty(itemsField, out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var e in list.EnumerateArray())
             {
-                long? asset = Long(e, "assetId")
-                    ?? (e.TryGetProperty("itemTarget", out var t) && t.ValueKind == JsonValueKind.Object ? Long(t, "targetId") : null);
+                bool hasTarget = e.TryGetProperty("itemTarget", out var t) && t.ValueKind == JsonValueKind.Object;
+                long? asset = Long(e, "assetId") ?? (hasTarget ? Long(t, "targetId") : null);
                 if (asset is not > 0) throw new FormatException("trade: item sem assetId");
                 // v1: "id" is the userAssetId; v2: explicit userAssetId (if any) plus the instance id.
                 long? uaid = itemsField == "userAssets" ? Long(e, "id") : Long(e, "userAssetId");
                 items.Add(new TradeItem(uaid is > 0 ? uaid : null, asset.Value, Str(e, "name") ?? Str(e, "itemName") ?? "",
-                    (int?)Long(e, "serialNumber"), Long(e, "recentAveragePrice"), Str(e, "collectibleItemInstanceId")));
+                    (int?)Long(e, "serialNumber"), Long(e, "recentAveragePrice"), Str(e, "collectibleItemInstanceId"), hasTarget ? Str(t, "itemType") : null));
             }
         long robux = Long(o, "robux") ?? 0;
         return new TradeOffer(uid, items, robux);
@@ -239,6 +244,15 @@ public static class TradeVerifier
         if (c.Serial is { } serial && same.Where(i => i.Serial == serial).ToList() is { Count: 1 } bySerial) return bySerial[0];
         if (same.Count == 1) return same[0];
         ambiguous = same.Count > 1;
+        if (same.Count == 0)
+        {
+            // v2 lists some items under another id than the inventory (a bundle, e.g. a dynamic head: the bundle's id):
+            // the same name and the same serial (or, for a non-asset item, the only one with that name) is the copy.
+            var named = items.Where(i => i.UserAssetId is null && i.AssetId != c.AssetId
+                                         && string.Equals(i.Name.Trim(), c.Name.Trim(), StringComparison.OrdinalIgnoreCase)
+                                         && (c.Serial is { } sr && i.Serial == sr || !i.IsAsset && (c.Serial is null || i.Serial is null))).ToList();
+            if (named.Count == 1) return named[0];
+        }
         return null;
     }
 

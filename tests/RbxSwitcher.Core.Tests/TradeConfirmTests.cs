@@ -230,4 +230,26 @@ public class TradeConfirmTests
         PlanUpdates.ApplyTrade(step, t, TradeVerifier.Verify(step, t, PlanFixture.Settings(), Market), [], Now);
         return step;
     }
+
+    [Fact]
+    public void Regressao_a_dynamic_head_listed_under_its_bundle_id_is_the_planned_copy()
+    {
+        // 02/12, E076: the trade lists the Green Ultimate Dragon Face as itemType "Bundle" with the bundle's id; before,
+        // "não está na trade" + "item não planejado saiu: Green Ultimate Dragon Face #27865".
+        string Bundle(long id, string name, int serial) =>
+            $$"""{"collectibleItemInstanceId":"x-b{{id}}","itemTarget":{"itemType":"Bundle","targetId":"{{id}}"},"itemName":"{{name}}","serialNumber":{{serial}},"originalPrice":null,"recentAveragePrice":1481,"assetStock":0,"isOnHold":false}""";
+        var t = TradeParsers.Detail(J(V2(
+            string.Join(",", I(21, "Snow Leopard Fedora", rap: 1_613), I(22, "Shaggy", rap: 1_553), Bundle(9_023, "Green Ultimate Dragon Face", 27865), I(24, "Souvenir Egg", rap: 249)),
+            I(24, "Souvenir Egg", rap: 249))));
+        var step = Opened();
+        var v = TradeVerifier.Verify(step, t, PlanFixture.Settings(), Market);
+        Assert.Equal(VerifyOutcome.Matches, v.Outcome);
+        Assert.Contains(v.Limiteds!, c => c.UserAssetId == 503 && c.AssetId == 23); // the inventory's copy, not the bundle id
+
+        // Another bundle with the same name but another serial is not that copy.
+        var wrong = TradeParsers.Detail(J(V2(
+            string.Join(",", I(21, "Snow Leopard Fedora", rap: 1_613), I(22, "Shaggy", rap: 1_553), Bundle(9_023, "Green Ultimate Dragon Face", 111), I(24, "Souvenir Egg", rap: 249)),
+            I(24, "Souvenir Egg", rap: 249))));
+        Assert.Equal(VerifyOutcome.NeedsCheck, TradeVerifier.Verify(Opened(), wrong, PlanFixture.Settings(), Market).Outcome);
+    }
 }
