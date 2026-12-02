@@ -99,7 +99,7 @@ public class DistributeReviewTests
     public void Opening_needs_a_fresh_balance_of_the_destination_and_a_held_copy_left_out_says_so()
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, PlanFixture.Copy(101, 1, "Valk", 3_000), PlanFixture.Copy(103, 2, "Fedora", 12_500, hold: true));
+        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, PlanFixture.Copy(101, 1, "Valk", 3_000), PlanFixture.Copy(103, 2, "Fedora", 12_500, hold: true), PlanFixture.Copy(191, 4, "Epic Egg", 300), PlanFixture.Copy(192, 5, "Wolf", 450));
         var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", PlanFixture.Copy(201, 4, "Epic Egg", 300), PlanFixture.Copy(202, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         var step = plan.Steps.Single();

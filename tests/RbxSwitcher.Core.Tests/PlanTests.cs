@@ -71,7 +71,7 @@ public class PlannerTests
     public void A_discarded_suggestion_does_not_come_back_with_new_readings_until_brought_back()
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(102, 3, "Dominus", 5_400));
+        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(102, 3, "Dominus", 5_400), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450), C(193, 4, "Epic Egg", 300));
         var kuba = Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Epic Egg", 300), C(202, 5, "Wolf", 450));
         var input = new PlanInput([alfa, kuba], s, PlanFixture.Market, Now);
         var plan = Planner.Build(input, new DistributionPlan());
@@ -118,40 +118,36 @@ public class PlannerTests
     }
 
     [Fact]
-    public void A_destination_never_gives_its_last_Small_unless_the_source_sends_one()
+    public void Every_trade_carries_a_Small_each_way()
     {
-        // A source with only its reserve Small → a destination with a single Small. The destination would end with no
-        // Small, and a new one bought on the store is held 7 days: the trade must not be suggested.
+        // 02/12: a trade must never go without a Small on each side. A source with only its reserve Small sends nothing.
         var s = PlanFixture.Settings((PlanFixture.Kuba, 20_000), (PlanFixture.Lua, 20_000));
         var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(104, 4, "Epic Egg", 300));
         var kuba = Acc(PlanFixture.Kuba, "altconta72", "Alts", C(301, 4, "Epic Egg", 300));
-        var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
-        Assert.Empty(plan.Steps);
-        Assert.Contains("@altconta72", Assert.Single(plan.Exclusions).Why);
-        Assert.Contains("ficariam sem nenhum", plan.Exclusions[0].Why);
-
-        // A destination with two Smalls takes it, and keeps one.
         var lua = Acc(PlanFixture.Lua, "LuaNoite", "Alts", C(401, 4, "Epic Egg", 300), C(402, 5, "Wolf", 450));
-        var other = Planner.Build(new PlanInput([alfa, kuba, lua], s, PlanFixture.Market, Now), new DistributionPlan());
-        Assert.Equal(PlanFixture.Lua, Assert.Single(other.Steps).DestinationId);
+        var plan = Planner.Build(new PlanInput([alfa, kuba, lua], s, PlanFixture.Market, Now), new DistributionPlan());
+        Assert.Empty(plan.Steps);                                                       // not even to Lua, with 2 Smalls
+        Assert.Contains("toda trade leva um Small de cada lado", Assert.Single(plan.Exclusions).Why);
+
+        // Reserve 0 (the source keeps buying): its last Small goes, and a destination with one Small gets one back.
+        s.MinSmallsReserve = 0;
+        var step = Assert.Single(Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan()).Steps);
+        Assert.Equal((104L, 301L), (step.SourceSmall!.UserAssetId, step.DestinationSmall!.UserAssetId));
     }
 
     [Fact]
-    public void A_spare_source_Small_goes_first_to_the_destination_that_would_be_left_without_one()
+    public void Each_new_trade_takes_its_own_Small_from_the_source()
     {
-        // One spare Small at the source (2 released, reserve 1). Kuba (2 Smalls) gets the Valk; Lua (1 Small) the Hat:
-        // the spare goes to Lua, otherwise left with none — not to Kuba, which keeps a Small anyway.
+        // Two released Smalls, reserve 1: one spare. Valk to Kuba takes it; the Hat (no room left at Kuba) has none.
         var s = PlanFixture.Settings((PlanFixture.Kuba, 2_100), (PlanFixture.Lua, 1_000));
         var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(102, 6, "Hat", 1_000), C(104, 4, "Epic Egg", 300), C(105, 5, "Wolf", 450));
         var kuba = Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Epic Egg", 300), C(202, 5, "Wolf", 450));
         var lua = Acc(PlanFixture.Lua, "LuaNoite", "Alts", C(301, 4, "Epic Egg", 300));
         var plan = Planner.Build(new PlanInput([alfa, kuba, lua], s, PlanFixture.Market, Now), new DistributionPlan());
-        var toKuba = plan.Steps.Single(x => x.DestinationId == PlanFixture.Kuba);
-        var toLua = plan.Steps.Single(x => x.DestinationId == PlanFixture.Lua);
-        Assert.Null(toKuba.SourceSmall);
-        Assert.Equal(104, toLua.SourceSmall!.UserAssetId);
-        Assert.Contains(toLua.Why, w => w.Contains("sem ele @LuaNoite ficaria sem Small"));
-        Assert.Contains(toKuba.Why, w => w.StartsWith("Sem Small da origem: @altconta72 continua com Small"));
+        var step = Assert.Single(plan.Steps);
+        Assert.Equal(104, step.SourceSmall!.UserAssetId);
+        Assert.All(plan.Steps, x => Assert.NotNull(x.SourceSmall));
+        Assert.Contains(plan.Exclusions, e => e.Copy.UserAssetId == 102 && e.Why.Contains("toda trade leva um Small de cada lado"));
     }
 
     [Fact]
@@ -171,7 +167,7 @@ public class PlannerTests
     {
         // FonteAlfa, 22/11: Atomic Blue Hairdo and 2 Molten Lava Wings arrived on hold. The plan is ready; the trade waits.
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(102, 3, "Dominus", 5_400, hold: true));
+        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(102, 3, "Dominus", 5_400, hold: true), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450), C(193, 4, "Epic Egg", 300));
         var kuba = Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Epic Egg", 300), C(202, 5, "Wolf", 450), C(203, 4, "Epic Egg", 300));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
 
@@ -190,15 +186,15 @@ public class PlannerTests
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         var accounts = new[]
         {
-            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 6, "Hat", 1_000), C(102, 6, "Hat", 1_000), C(103, 6, "Hat", 1_000), C(104, 6, "Hat", 1_000)),
+            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 6, "Hat", 1_000), C(102, 6, "Hat", 1_000), C(103, 6, "Hat", 1_000), C(104, 6, "Hat", 1_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450)),
             Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Epic Egg", 300), C(202, 5, "Wolf", 450)),
         };
         var plan = Planner.Build(new PlanInput(accounts, s, PlanFixture.Market, Now), new DistributionPlan());
         var step = Assert.Single(plan.Steps);
         Assert.Equal(3, step.Limiteds.Count);
-        Assert.Null(step.SourceSmall); // the source has no Small beyond the reserve
+        Assert.Equal(191, step.SourceSmall!.UserAssetId); // its one Small beyond the reserve
         var left = Assert.Single(plan.Exclusions);
-        Assert.Contains("têm só 1 Small e ficariam sem nenhum", left.Why); // kuba keeps its last Small
+        Assert.Contains("não tem Small liberado além da reserva de 1 Small para mandar junto (toda trade leva um Small de cada lado)", left.Why);
     }
 
     [Fact]
@@ -209,7 +205,7 @@ public class PlannerTests
         lua.Finance!.Plus = new PlusInfo { NoSubscription = true };
         var accounts = new[]
         {
-            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000)),
+            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450)),
             Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 5, "Wolf", 450, hold: true), C(202, 4, "Epic Egg", 300, hold: true)),
             lua,
         };
@@ -268,7 +264,7 @@ public class PlannerTests
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
         var accounts = new[]
         {
-            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000)),
+            Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450)),
             Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(202, 5, "Wolf", 450)),
         };
         var input = new PlanInput(accounts, s, PlanFixture.Market, Now);
@@ -286,7 +282,7 @@ public class PlannerTests
     public void Copies_already_at_the_destination_flag_a_trade_done_outside_the_app()
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000));
+        var alfa = Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450));
         var kuba = Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(202, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
 

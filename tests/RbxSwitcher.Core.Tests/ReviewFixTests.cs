@@ -28,7 +28,7 @@ public class ReviewFixTests
     public void An_opened_step_whose_copies_arrived_reads_as_a_finished_trade()
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000));
+        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450));
         var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
         plan.Steps[0].State = StepState.Opened;
@@ -45,7 +45,7 @@ public class ReviewFixTests
     public void The_destination_line_shows_the_sum_with_pending_and_parked_Limiteds()
     {
         var s = PlanFixture.Settings((PlanFixture.Kuba, 9_000));
-        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000));
+        var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(191, 4, "Epic Egg", 300), C(192, 5, "Wolf", 450));
         var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450), C(202, 6, "Hat", 1_000));
         kuba.Finance!.PendingRobux = 400;
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
@@ -65,7 +65,8 @@ public class ReviewFixTests
         var alfa = PlanFixture.Acc(PlanFixture.Alfa, "FonteAlfa", null, C(101, 1, "Valk", 3_000), C(104, 4, "Epic Egg", 300), C(105, 5, "Wolf", 450, hold: true));
         var kuba = PlanFixture.Acc(PlanFixture.Kuba, "altconta72", "Alts", C(201, 4, "Egg", 300), C(203, 5, "Wolf", 450));
         var plan = Planner.Build(new PlanInput([alfa, kuba], s, PlanFixture.Market, Now), new DistributionPlan());
-        Assert.Null(Assert.Single(plan.Steps).SourceSmall);
+        Assert.Empty(plan.Steps);   // and a trade never goes without a Small from the source
+        Assert.Contains("não tem Small liberado além da reserva", Assert.Single(plan.Exclusions).Why);
     }
 
     [Fact]

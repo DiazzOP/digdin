@@ -100,7 +100,7 @@ internal sealed class DistributionDialog : Form
         Row("Taxa do Marketplace (%)", "Sai de cada venda. Líquido = preço × (1 − taxa), arredondado para baixo.", _fee, _s.FeePercent);
         Row("Meta líquida por conta", "Teto de Robux líquidos parados em cada destinatária. 0 = sem teto (vale só a cota de 30 dias).", _target, _s.DefaultTargetNet);
         Row("Limite de RAP para Small", "Cópias com RAP até este valor são Smalls (itens de apoio nas trades).", _small, _s.SmallRapLimit);
-        Row("Reserva mínima de Smalls", "Smalls que cada conta guarda para as próprias trades.", _reserve, _s.MinSmallsReserve);
+        Row("Reserva mínima de Smalls", "Smalls liberados que cada origem guarda. Toda trade leva um Small de cada lado; em 0, a origem pode mandar o último.", _reserve, _s.MinSmallsReserve);
         Row("Dias até a venda", "Do envio até o Robux da venda chegar (holding + tempo para vender). Usado no espaço \"na venda\".", _days, _s.DaysToSale);
         Row("Venda: abaixo do menor preço", "Aba Limiteds: a sugestão fica tantos Robux abaixo do menor preço de outro vendedor.", _undercut, _s.SellUndercut);
         Row("Venda: piso da sugestão (% do RAP)", "A sugestão nunca fica abaixo desta parte do RAP. 0 = sem piso.", _floor, _s.SellFloorPercent);

@@ -219,15 +219,13 @@ Finance, Inventory)`. O app monta os snapshots com `PlanInventory.For(...)` apli
       - `withSmall` = `fits` com pelo menos 1 Small, ordenadas por `Remaining` desc, depois teto diário desc;
         nenhuma → exclusão "as destinatárias com espaço não têm Small para enviar na troca";
       - `spare` = `sourceSmallTotal − usados > MinSmallsReserve`;
-      - `keeping` = `withSmall` onde a destinatária tem **mais de 1 Small** **ou** a origem tem Small de sobra;
-        nenhuma → exclusão "têm só 1 Small e ficariam sem nenhum… @origem não tem Small liberado além da reserva";
-      - escolhe `keeping[0]`; o Small da destinatária é o primeiro da lista dela (removido da lista);
+      - **toda trade leva um Small de cada lado** (0.8.21): sem `spare` → exclusão "@origem não tem Small liberado
+        além da reserva … para mandar junto (toda trade leva um Small de cada lado)";
+      - escolhe `withSmall[0]`; o Small da destinatária é o primeiro da lista dela (removido da lista);
       - `WaitsForSmall = destSmall.OnHold`; `WaitsForRelease = cópia.OnHold`;
-      - se a destinatária **precisava** (tinha só 1 Small), a origem manda um Small **agora** (`GiveSourceSmall`), que
-        entra na lista da destinatária como em holding e em `Incoming` (outra etapa pode usá-lo, esperando);
+      - a origem manda sempre um Small (`GiveSourceSmall`), que entra na lista da destinatária como em holding e em
+        `Incoming` (outra etapa pode usá-lo, esperando); assim a destinatária nunca fica sem Small;
       - `Remaining -= net`.
-7. **Reposição** (segunda passada): etapas novas sem Small da origem recebem um, na ordem do plano, enquanto a origem
-   tiver Small além da reserva.
 8. **Fechamento**: cada etapa ganha o texto "Espaço de @x: antes → depois"; Id reaproveitado ou `NewId()`; log
    "sugerida".
 

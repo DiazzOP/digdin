@@ -151,9 +151,9 @@ public static class Planner
                 d.Remaining -= net;
                 continue;
             }
-            // 2. A new trade with the destination that has the most free space and a Small to send. A destination always
-            // keeps at least one Small after the trade (a Small bought on the store is held 7 days): giving its last one
-            // needs a Small from the source, and the source's spare Smalls (beyond its reserve) go to those first.
+            // 2. A new trade with the destination that has the most free space and a Small to send. Every trade carries a
+            // Small each way: the destination gives one and gets the source's, so it always keeps at least one (a Small
+            // bought on the store is held 7 days). The source sends a released Small beyond its reserve.
             int used = usedSourceSmalls.GetValueOrDefault(src.UserId);
             var srcSmalls = sourceSmalls.GetValueOrDefault(src.UserId) ?? [];
             bool spare = sourceSmallTotal.GetValueOrDefault(src.UserId) - used > s.MinSmallsReserve;
@@ -164,16 +164,14 @@ public static class Planner
                     HeldNote(v) + "as destinatárias com espaço não têm Small para enviar na troca: " + Brief(fits.Select(d => "@" + d.A.Username))));
                 continue;
             }
-            var keeping = withSmall.Where(d => d.Smalls.Count > DestinationSmallsKept || spare).ToList();
-            if (keeping.Count == 0)
+            if (!spare)
             {
                 exclusions.Add(new(cref, src.UserId, src.Username, HeldNote(v) +
-                    $"as destinatárias com espaço têm só 1 Small e ficariam sem nenhum ({Brief(withSmall.Select(d => "@" + d.A.Username))}); " +
-                    $"@{src.Username} não tem Small liberado além da reserva de {P(s.MinSmallsReserve, "Small", "Smalls")} para mandar junto"));
+                    $"@{src.Username} não tem Small liberado " + (s.MinSmallsReserve > 0 ? $"além da reserva de {P(s.MinSmallsReserve, "Small", "Smalls")} " : "") +
+                    "para mandar junto (toda trade leva um Small de cada lado)"));
                 continue;
             }
-            var dest = keeping[0];
-            bool needsSmall = dest.Smalls.Count <= DestinationSmallsKept;
+            var dest = withSmall[0];
             var destSmall = dest.Smalls[0];
             dest.Smalls.RemoveAt(0);
             var step = new PlanStep
@@ -186,12 +184,9 @@ public static class Planner
             step.Why.Add(v.OnHold
                 ? $"{cref.Label}: ainda em holding na origem — a etapa fica pronta e espera a liberação · {Liquidity(m).Text} · líquido {Fmt(net)} ({SourceText(v.Source)})."
                 : $"{cref.Label}: liberada na origem · {Liquidity(m).Text} · líquido {Fmt(net)} ({SourceText(v.Source)}).");
-            // The source's Small, when the destination would be left without one (only beyond the source's reserve).
-            if (needsSmall)
-            {
-                GiveSourceSmall(step, dest, srcSmalls[used], usedSourceSmalls, src.UserId, used);
-                step.Why.Add($"Small da origem: {step.SourceSmall!.Label} — sem ele @{dest.A.Username} ficaria sem Small (cada destinatária guarda 1).");
-            }
+            GiveSourceSmall(step, dest, srcSmalls[used], usedSourceSmalls, src.UserId, used);
+            step.Why.Add($"Small da origem: {step.SourceSmall!.Label} (toda trade leva um Small de cada lado; @{dest.A.Username} continua com Small)." +
+                         (s.MinSmallsReserve > 0 ? $" A origem guarda {P(s.MinSmallsReserve, "Small liberado", "Smalls liberados")} para os saques da AstraFlip." : ""));
             step.Why.Add(dest.Incoming.Contains(destSmall.Copy.UserAssetId)
                 ? $"Small de @{dest.A.Username}: {destSmall.Copy.Name}, que chega com outra trade deste plano — a etapa espera ele sair do holding."
                 : destSmall.OnHold
@@ -199,19 +194,6 @@ public static class Planner
                 : $"Small de @{dest.A.Username}: {destSmall.Copy.Name}.");
             dest.Remaining -= net;
             building.Add(step);
-        }
-
-        // Spare source Smalls left over: replenish the other destinations, in plan order.
-        foreach (var step in building.Where(x => x.SourceSmall is null))
-        {
-            var d = dests.First(x => x.A.UserId == step.DestinationId);
-            int used = usedSourceSmalls.GetValueOrDefault(step.SourceId);
-            if (sourceSmallTotal.GetValueOrDefault(step.SourceId) - used > s.MinSmallsReserve)
-            {
-                GiveSourceSmall(step, d, sourceSmalls[step.SourceId][used], usedSourceSmalls, step.SourceId, used);
-                step.Why.Add($"Small da origem: {step.SourceSmall!.Label} (a origem guarda {P(s.MinSmallsReserve, "Small", "Smalls")} para os saques da AstraFlip).");
-            }
-            else step.Why.Add($"Sem Small da origem: @{d.A.Username} continua com Small depois da trade, e a origem guarda a reserva de {P(s.MinSmallsReserve, "Small liberado", "Smalls liberados")} para os saques da AstraFlip.");
         }
 
         foreach (var step in building)
